@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ライブレポ画像ジェネレーター（4枚最適化）</title>
+    <style>
+        :root {
+            --bg-color: #f5f5f7;
+            --card-bg: #ffffff;
+            --text-color: #1d1d1f;
+            --accent-color: #0071e3;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 500px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        h1 { font-size: 1.2rem; text-align: center; margin: 8px 0; }
+
+        textarea {
+            width: 100%; height: 180px; padding: 12px; box-sizing: border-box;
+            border: 1px solid #d2d2d7; border-radius: 12px; font-size: 16px;
+            resize: none; background-color: var(--card-bg); color: var(--text-color);
+        }
+
+        .controls { display: flex; gap: 8px; justify-content: space-between; }
+
+        select, button {
+            padding: 10px 16px; font-size: 14px; border-radius: 8px;
+            border: 1px solid #d2d2d7; background-color: var(--card-bg);
+        }
+
+        button.primary { background-color: var(--accent-color); color: white; border: none; font-weight: bold; flex-grow: 1; }
+
+        .preview-area { text-align: center; }
+        .preview-area p { font-size: 12px; color: #86868b; margin-bottom: 12px; }
+
+        #imagesContainer { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
+        .generated-img { max-width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        #textCanvas { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>ライブレポ画像ジェネレーター</h1>
+    <textarea id="textInput" placeholder="ここにテキストを入力。自動で最大4枚に収まるよう調整されます。"></textarea>
+    
+    <div class="controls">
+        <select id="themeSelect">
+            <option value="light">白背景 × 黒文字</option>
+            <option value="dark">黒背景 × 白文字</option>
+            <option value="sepia">セピア × 焦茶文字</option>
+        </select>
+        <button id="generateBtn" class="primary">画像を生成する</button>
+    </div>
+
+    <div class="preview-area">
+        <p id="statusMsg">テキストを入力して「画像を生成する」を押してください</p>
+        <div id="imagesContainer"></div>
+    </div>
+</div>
+
+<canvas id="textCanvas"></canvas>
+
+<script>
+    const textInput = document.getElementById('textInput');
+    const generateBtn = document.getElementById('generateBtn');
+    const themeSelect = document.getElementById('themeSelect');
+    const imagesContainer = document.getElementById('imagesContainer');
+    const statusMsg = document.getElementById('statusMsg');
+    const canvas = document.getElementById('textCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const themes = {
+        light: { bg: '#FFFFFF', text: '#1C1C1E', sub: '#8E8E93' },
+        dark: { bg: '#15202B', text: '#FFFFFF', sub: '#8899A6' },
+        sepia: { bg: '#F4ECD8', text: '#433422', sub: '#A08A75' }
+    };
+
+    generateBtn.addEventListener('click', () => {
+        const text = textInput.value.trim();
+        if (!text) return;
+
+        imagesContainer.innerHTML = '';
+        const selectedTheme = themes[themeSelect.value];
+        
+        const imgWidth = 750;
+        const padding = 55;
+        const fontSize = 36;
+        const lineHeight = 52;
+        const maxTextWidth = imgWidth - (padding * 2);
+
+        ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+
+        // 1. 全テキストを折り返し処理して「全行」を取得
+        const rawLines = text.split('\n');
+        const allLines = [];
+        rawLines.forEach(rawLine => {
+            if (rawLine === '') { allLines.push(''); return; }
+            let currentLine = '';
+            for (let char of rawLine) {
+                let testLine = currentLine + char;
+                if (ctx.measureText(testLine).width > maxTextWidth) {
+                    allLines.push(currentLine);
+                    currentLine = char;
+                } else { currentLine = testLine; }
+            }
+            allLines.push(currentLine);
+        });
+
+        // 2. 4枚に収めるための計算
+        // Xの制限に合わせ、最大4ページとする
+        let linesPerPage = 18; // 基本の1ページ行数
+        let totalPages = Math.ceil(allLines.length / linesPerPage);
+
+        // もし4枚を超える場合は、1枚あたりの行数を増やして4枚に凝縮する
+        if (totalPages > 4) {
+            linesPerPage = Math.ceil(allLines.length / 4);
+            totalPages = 4;
+        }
+
+        const pages = [];
+        for (let i = 0; i < totalPages; i++) {
+            pages.push(allLines.slice(i * linesPerPage, (i + 1) * linesPerPage));
+        }
+
+        // 3. 描画処理
+        pages.forEach((pageLines, pageIndex) => {
+            // 最終ページも高さを統一（スワイプ時のガタつき防止）
+            const imgHeight = (linesPerPage * lineHeight) + (padding * 2) + 60;
+            canvas.width = imgWidth;
+            canvas.height = imgHeight;
+
+            ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = selectedTheme.bg;
+            ctx.fillRect(0, 0, imgWidth, imgHeight);
+
+            ctx.fillStyle = selectedTheme.text;
+            pageLines.forEach((line, lineIndex) => {
+                ctx.fillText(line, padding, padding + (lineIndex * lineHeight));
+            });
+
+            // ページ番号表示
+            ctx.fillStyle = selectedTheme.sub;
+            ctx.font = `400 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+            ctx.textAlign = 'right';
+            ctx.fillText(`${pageIndex + 1} / ${totalPages}`, imgWidth - padding, imgHeight - 50);
+            ctx.textAlign = 'left';
+
+            const img = document.createElement('img');
+            img.src = canvas.toDataURL('image/png');
+            img.className = 'generated-img';
+            imagesContainer.appendChild(img);
+        });
+
+        statusMsg.innerHTML = `✨ 全${totalPages}枚（X投稿上限）に最適化しました！<br>順に画像を長押しして「Save to Photos」または「Copy」し、Xに添付して投稿してください。`;
+    });
+</script>
+</body>
+</html>
+
+このコードでは、どんなに長い文章を入れても**「必ず4枚以内」**に収まるように1ページあたりの行数を自動調整します。ページ番号も「1 / 4」のように表示されますので、投稿順も一目でわかります。
